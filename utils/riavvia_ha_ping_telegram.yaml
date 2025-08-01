@@ -1,0 +1,55 @@
+
+blueprint:
+  name: Riavvia HA se host non risponde (con Telegram)
+  description: >
+    Riavvia Home Assistant se un sensore Ping risulta "off" o "unavailable".
+    Invia anche una notifica Telegram.
+  domain: automation
+  input:
+    ping_sensor:
+      name: Sensore Ping
+      description: Seleziona il sensore binary_sensor usato per monitorare l'host
+      selector:
+        entity:
+          domain: binary_sensor
+    telegram_message:
+      name: Messaggio Telegram
+      description: Messaggio da inviare quando l'host non risponde
+      default: ⚠️⚠️⚠️Host non raggiungibile, HA prova con un riavvio⚠️⚠️⚠️
+      selector:
+        text:
+    interval_minutes:
+      name: Intervallo in minuti
+      description: Ogni quanti minuti controllare la raggiungibilità
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: minuti
+          mode: slider
+
+trigger:
+  - platform: time_pattern
+    minutes: "/{{ interval_minutes }}"
+
+condition:
+  - condition: or
+    conditions:
+      - condition: state
+        entity_id: !input ping_sensor
+        state: "off"
+      - condition: state
+        entity_id: !input ping_sensor
+        state: "unavailable"
+
+action:
+  - service: telegram_bot.send_message
+    data:
+      message: !input telegram_message
+      title: "ALLERT"
+  - delay:
+      minutes: 1
+  - service: homeassistant.restart
+
+mode: single
