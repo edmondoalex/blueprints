@@ -1,0 +1,112 @@
+blueprint:
+  name: Check Sensori bloccati
+  description: >
+    🔧 Invia un avviso Telegram se uno o più sensori restano invariati per N minuti.
+    Messaggio singolo per evento, con invio a gruppi Telegram via `sensor.telegram_groups`.
+    Compatibile con `administrator` e `user`.
+
+  domain: automation
+
+  input:
+    sensori_da_monitorare:
+      name: Sensori da monitorare
+      selector:
+        entity:
+          multiple: true
+
+    timeout_inattivita:
+      name: Timeout inattività (minuti)
+      description: Minuti di inattività prima di considerare un sensore "bloccato"
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 180
+          step: 1
+          unit_of_measurement: minuti
+
+    send_to_admin:
+      name: Invia al gruppo Administrator
+      default: true
+      selector:
+        boolean:
+
+    send_to_user:
+      name: Invia al gruppo User
+      default: true
+      selector:
+        boolean:
+
+    invia_messaggio_startup:
+      name: Invia messaggio di test al riavvio
+      default: false
+      selector:
+        boolean:
+
+trigger:
+  # Trigger 1 – sensori bloccati
+  - platform: state
+    id: blocco
+    entity_id: !input sensori_da_monitorare
+    for:
+      minutes: !input timeout_inattivita
+
+  # Trigger 2 – messaggio di test al riavvio (facoltativo)
+  - platform: homeassistant
+    event: start
+    id: avvio
+
+variables:
+  sensore_bloccato: "{{ trigger.entity_id }}"
+  timeout_minuti: !input timeout_inattivita
+  send_to_admin: !input send_to_admin
+  send_to_user: !input send_to_user
+  invia_messaggio_startup: !input invia_messaggio_startup
+
+  telegram_groups: >
+    {% set attr = state_attr('sensor.telegram_groups', 'groups') %}
+    {% if attr is mapping %}
+      {{ attr }}
+    {% else %}
+      {} 
+    {% endif %}
+
+  destinatari: >
+    {% set out = [] %}
+    {% if send_to_admin and 'administrator' in telegram_groups %}
+      {% set out = out + telegram_groups['administrator'] %}
+    {% endif %}
+    {% if send_to_user and 'user' in telegram_groups %}
+      {% set out = out + telegram_groups['user'] %}
+    {% endif %}
+    {{ out }}
+
+condition:
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: blocco
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: avvio
+          - condition: template
+            value_template: "{{ invia_messaggio_startup }}"
+
+action:
+  - repeat:
+      for_each: "{{ destinatari }}"
+      sequence:
+        - service: telegram_bot.send_message
+          data:
+            target: "{{ repeat.item }}"
+            message: >
+              {% if trigger.id == 'blocco' %}
+                ⚠️ <b>ATTENZIONE</b>: il sensore <code>{{ sensore_bloccato }}</code>
+                non ha cambiato stato da almeno {{ timeout_minuti }} minuti.
+              {% elif trigger.id == 'avvio' %}
+                ✅ Automazione monitoraggio sensori avviata correttamente.
+              {% endif %}
+            parse_mode: html
+
+mode: single

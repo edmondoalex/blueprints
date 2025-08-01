@@ -1,0 +1,143 @@
+blueprint:
+  name: Snapshot Dahua AI multiplo su Telegram (Id Chat separate)
+  description: >
+    📸 Invia snapshot da una camera a chat singole Telegram (da ChatID)
+
+
+    ```
+    ✏️ template invio e selezione prefisso, id entita per lo snapshot e nome telecamera:
+    
+    1.30_:
+      camera_entity: camera.ip1c_orto_ciravegna_ch1
+      camera_name: 66 - IPC ORTO AI
+    ```
+  domain: automation
+
+  input:
+    trigger_entity:
+      name: Sensore trigger
+      selector:
+        entity:
+          domain: sensor
+
+    partition_sensor:
+      name: Sensore stato allarme
+      selector:
+        entity:
+          domain: sensor
+
+    armed_states:
+      name: Stati validi allarme
+      default: ["armed", "alarm"]
+      selector:
+        select:
+          multiple: true
+          options:
+            - "armed"
+            - "alarm"
+            - "disarmed"
+            - "ARMED"
+            - "ALARM"
+            - "DISARMED_READY"
+            - "TAMPER"
+            - "ENTRY_DELAY"
+            - "EXIT_DELAY"
+            - "sconosciuto"
+            - "UNKNOWN"
+            - "unavailable"
+            - "unknown"
+            - "UNAVAILABLE"
+
+    telegram_chat_id_1:
+      name: Chat ID Telegram 1
+      default: ""
+      selector:
+        text:
+
+    telegram_chat_id_2:
+      name: Chat ID Telegram 2
+      default: ""
+      selector:
+        text:
+
+    telegram_chat_id_3:
+      name: Chat ID Telegram 3
+      default: ""
+      selector:
+        text:
+
+    telegram_chat_id_4:
+      name: Chat ID Telegram 4
+      default: ""
+      selector:
+        text:
+
+    telegram_chat_id_5:
+      name: Chat ID Telegram 5
+      default: ""
+      selector:
+        text:
+
+    zone_config:
+      name: Config prefissi → camera
+      default: {}
+      selector:
+        object:
+
+trigger:
+  - platform: state
+    entity_id: !input trigger_entity
+
+variables:
+  current_value: "{{ trigger.to_state.state }}"
+  zone_map: !input zone_config
+  matched_key: >
+    {% for prefix in zone_map.keys() %}
+      {% if current_value.startswith(prefix) %}
+        {{ prefix }}
+      {% endif %}
+    {% endfor %}
+  matched_camera_entity: >
+    {{ zone_map[matched_key].camera_entity if matched_key in zone_map else None }}
+  matched_camera_name: >
+    {{ zone_map[matched_key].camera_name if matched_key in zone_map else None }}
+  snapshot_path: >
+    {{ "/config/www/snapshots/" + matched_camera_entity.split('.')[-1] + ".jpg" if matched_camera_entity else "" }}
+  partition_sensor: !input partition_sensor
+  armed_states: !input armed_states
+  all_chat_ids:
+    - !input telegram_chat_id_1
+    - !input telegram_chat_id_2
+    - !input telegram_chat_id_3
+    - !input telegram_chat_id_4
+    - !input telegram_chat_id_5
+
+condition:
+  - condition: template
+    value_template: "{{ matched_camera_entity is not none }}"
+  - condition: template
+    value_template: >
+      {{ states(partition_sensor) | lower in (armed_states | map('lower') | list) }}
+
+action:
+  - service: camera.snapshot
+    data:
+      entity_id: "{{ matched_camera_entity }}"
+      filename: "{{ snapshot_path }}"
+
+  - delay: "00:00:02"
+
+  - repeat:
+      for_each: "{{ all_chat_ids | reject('equalto', '') | list }}"
+      sequence:
+        - service: telegram_bot.send_photo
+          data:
+            target: "{{ repeat.item }}"
+            file: "{{ snapshot_path }}"
+            caption: >
+              📸 Allarme: {{ matched_camera_name }}
+              🕒 {{ now().strftime('%Y-%m-%d %H:%M:%S') }}
+              🔔 Trigger: {{ current_value }}
+            parse_mode: html
+
+mode: single

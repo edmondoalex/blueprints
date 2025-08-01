@@ -1,0 +1,51 @@
+blueprint:
+  name: Trigger Entità  multipla to Lares zone IP singola
+  description: Invia una richiesta GET a un IP e zona quando un sensore (tra più) cambia stato e inizia con un prefisso definito.
+  domain: automation
+
+  input:
+    trigger_entity:
+      name: Entità trigger (sensori)
+      selector:
+        entity:
+          domain: sensor
+          multiple: true
+
+    trigger_prefix:
+      name: Prefisso da confrontare
+      default: "1.109_"
+      selector:
+        text:
+
+    target_ip:
+      name: IP di destinazione
+      selector:
+        text:
+
+    zona:
+      name: Numero Zona
+      selector:
+        number:
+          min: 1
+          max: 99
+          mode: box
+
+trigger:
+  - platform: state
+    entity_id: !input trigger_entity
+
+variables:
+  prefix: !input trigger_prefix
+
+condition:
+  - condition: template
+    value_template: >
+      {{ trigger.to_state.state is string and trigger.to_state.state.startswith(prefix) }}
+
+action:
+  - service: rest_command.attiva_zona_allarme
+    data:
+      ip: !input target_ip
+      zona: !input zona
+
+mode: single

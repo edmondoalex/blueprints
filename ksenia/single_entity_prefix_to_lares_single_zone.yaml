@@ -1,0 +1,53 @@
+blueprint:
+  name: Trigger Dahua AI singola to Lares zone IP singola
+  description: Invia una richiesta GET a un IP e zona quando un sensore cambia stato e inizia con un prefisso definito (es. 1.109_)
+  domain: automation
+  input:
+    trigger_entity:
+      name: Entità trigger (sensore)
+      description: L'entità da monitorare (es. sensor.nvr32_ch_ced_rule_name)
+      selector:
+        entity:
+          domain: sensor
+
+    trigger_prefix:
+      name: Prefisso da confrontare
+      description: Il testo iniziale del valore del sensore (es. 1.109_)
+      default: "1.109_"
+      selector:
+        text:
+
+    target_ip:
+      name: IP di destinazione
+      description: L'indirizzo IP del sistema allarme
+      selector:
+        text:
+
+    zona:
+      name: Numero Zona
+      description: Zona dell’allarme da attivare
+      selector:
+        number:
+          min: 1
+          max: 99
+          mode: box
+
+variables:
+  trigger_prefix_var: !input trigger_prefix
+
+trigger:
+  - platform: state
+    entity_id: !input trigger_entity
+
+condition:
+  - condition: template
+    value_template: >
+      {{ trigger.to_state.state is string and trigger.to_state.state.startswith(trigger_prefix_var) }}
+
+action:
+  - service: rest_command.attiva_zona_allarme
+    data:
+      ip: !input target_ip
+      zona: !input zona
+
+mode: single

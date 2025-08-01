@@ -1,0 +1,65 @@
+blueprint:
+  name: Trigger Dahua AI multiplo to Lares zone IP multipla
+  description: Invia una GET a un IP fisso per diverse zone in base al prefisso del valore di un sensore.
+  domain: automation
+  input:
+    trigger_entity:
+      name: Entità trigger (sensore)
+      description: L'entità da monitorare (es. sensor.nvr32_ch_ced_rule_name)
+      selector:
+        entity:
+          domain: sensor
+
+    target_ip:
+      name: IP del sistema allarme
+      description: L'IP sarà lo stesso per tutte le richieste
+      default: 192.168.1.10
+      selector:
+        text:
+
+    prefissi_zone:
+      name: Mappa prefissi → zona
+      description: Inserisci una mappa YAML dove ogni chiave è un prefisso (es. 1.30_) e il valore è la zona (es. 1)
+      default:
+        "1.30_": 1
+        "1.31_": 2
+        "1.32_": 3
+      selector:
+        object:
+
+trigger:
+  - platform: state
+    entity_id: !input trigger_entity
+
+action:
+  - variables:
+      current_value: "{{ trigger.to_state.state }}"
+      zone_map: !input prefissi_zone
+      ip_target: !input target_ip
+      matched_zone: >
+        {% set value = trigger.to_state.state %}
+        {% for prefix, zona in zone_map.items() %}
+          {% if value.startswith(prefix) %}
+            {{ zona }}
+          {% endif %}
+        {% endfor %}
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ matched_zone is not none and matched_zone != '' }}"
+        sequence:
+          - service: rest_command.attiva_zona_allarme
+            data:
+              ip: "{{ ip_target }}"
+              zona: "{{ matched_zone }}"
+          - service: persistent_notification.create
+            data:
+              title: "Zona attivata"
+              message: "Valore: {{ current_value }} | Zona: {{ matched_zone }}"
+    default:
+      - service: persistent_notification.create
+        data:
+          title: "Nessun match"
+          message: "Valore: {{ current_value }} - Nessuna zona trovata"
+
+mode: single

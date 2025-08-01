@@ -1,0 +1,177 @@
+blueprint:
+  name: Snapshot Dahua AI multiplo su Telegram (gruppi administrator/user + più camere)
+  description: >
+    📸 Invia snapshot da una camera a gruppi Telegram (administrator e user),definiti nel sensore `sensor.telegram_groups`.
+    basandosi sul prefisso del valore di un sensore (es. `Fire`, `1.30_`, ecc.)
+
+    ✏️ Per funzionare, inserisci nel tuo `configuration.yaml` per la configurazione dei gruppi ( RICORDA DI RIAVVIARE HOME ASSISTANT DOPO AVERRLI INSERITI):
+
+    ```yaml
+    template:
+      - trigger:
+          - platform: homeassistant
+            event: start
+        sensor:
+          - name: "telegram_groups"
+            unique_id: "telegram_groups"
+            state: "ok"
+            attributes:
+              groups: >
+                {{
+                  {
+                    "administrator": [133058070],
+                    "user": [309659986]
+                  } | to_json
+                }}
+    ```
+
+    ✏️ Esempio configurazione `zone_config` per prefissi:
+
+    ```yaml
+    
+    Fire:
+      - camera_entity: camera.ipc_therm_1_ch1
+        camera_name: 🔥 Visuale
+      - camera_entity: camera.ipc_therm_1_ch2
+        camera_name: 🔥 Termica
+
+    1.30_:
+      - camera_entity: camera.ip1c_orto_ciravegna_ch1
+        camera_name: 66 - IPC ORTO AI
+    ```
+
+    🔁 Tutte le camere elencate sotto un prefisso verranno fotografate e inviate.
+
+
+
+
+
+  domain: automation
+
+  input:
+    trigger_entity:
+      name: Sensore trigger
+      selector:
+        entity:
+          domain: sensor
+
+    partition_sensor:
+      name: Sensore stato allarme
+      selector:
+        entity:
+          domain: sensor
+
+    armed_states:
+      name: Stati validi allarme
+      default: ["armed", "alarm", "unknown"]
+      selector:
+        select:
+          multiple: true
+          options:
+            - "armed"
+            - "alarm"
+            - "disarmed"
+            - "ARMED"
+            - "ALARM"
+            - "DISARMED_READY"
+            - "TAMPER"
+            - "ENTRY_DELAY"
+            - "EXIT_DELAY"
+            - "sconosciuto"
+            - "UNKNOWN"
+            - "unavailable"
+            - "unknown"
+            - "UNAVAILABLE"
+
+    send_to_admin:
+      name: Invia al gruppo Administrator
+      default: true
+      selector:
+        boolean:
+
+    send_to_user:
+      name: Invia al gruppo User
+      default: true
+      selector:
+        boolean:
+
+    zone_config:
+      name: Config prefissi → lista camere
+      default: {}
+      selector:
+        object:
+
+trigger:
+  - platform: state
+    entity_id: !input trigger_entity
+
+variables:
+  current_value: "{{ trigger.to_state.state }}"
+  zone_map: !input zone_config
+  matched_key: >
+    {% for prefix in zone_map.keys() %}
+      {% if current_value.startswith(prefix) %}
+        {{ prefix }}
+      {% endif %}
+    {% endfor %}
+  matched_camera_list: >
+    {{ zone_map[matched_key] if matched_key in zone_map else [] }}
+  partition_sensor: !input partition_sensor
+  armed_states: !input armed_states
+  send_to_admin: !input send_to_admin
+  send_to_user: !input send_to_user
+
+  telegram_groups: >
+    {% set attr = state_attr('sensor.telegram_groups', 'groups') %}
+    {% if attr is mapping %}
+      {{ attr }}
+    {% else %}
+      {} 
+    {% endif %}
+
+  all_chat_ids: >
+    {% set out = [] %}
+    {% if send_to_admin and 'administrator' in telegram_groups %}
+      {% set out = out + telegram_groups['administrator'] %}
+    {% endif %}
+    {% if send_to_user and 'user' in telegram_groups %}
+      {% set out = out + telegram_groups['user'] %}
+    {% endif %}
+    {{ out }}
+
+condition:
+  - condition: template
+    value_template: "{{ matched_camera_list | count > 0 }}"
+  - condition: template
+    value_template: >
+      {{ states(partition_sensor) | lower in (armed_states | map('lower') | list) }}
+
+action:
+  - repeat:
+      for_each: "{{ matched_camera_list }}"
+      sequence:
+        - variables:
+            snapshot_filename: "/config/www/snapshots/{{ repeat.item.camera_entity.split('.')[-1] }}.jpg"
+            camera_name: "{{ repeat.item.camera_name }}"
+
+        - service: camera.snapshot
+          data:
+            entity_id: "{{ repeat.item.camera_entity }}"
+            filename: "{{ snapshot_filename }}"
+
+        - delay: "00:00:01"
+
+        - repeat:
+            for_each: "{{ all_chat_ids }}"
+            sequence:
+              - service: telegram_bot.send_photo
+                data:
+                  target: "{{ repeat.item }}"
+                  file: "{{ snapshot_filename }}"
+                  caption: >
+                    {{ camera_name }}
+                    🕒 {{ now().strftime('%Y-%m-%d %H:%M:%S') }}
+                    🔔 Trigger: {{ current_value }}
+                  parse_mode: html
+
+mode: single
