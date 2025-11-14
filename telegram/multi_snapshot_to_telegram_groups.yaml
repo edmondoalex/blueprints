@@ -63,7 +63,7 @@ blueprint:
 
     armed_states:
       name: Stati validi allarme
-      default: ["armed", "alarm", "unknown"]
+      default: ["armed", "alarm", "unknown", "Fully Armed"]
       selector:
         select:
           multiple: true
@@ -82,6 +82,8 @@ blueprint:
             - "unavailable"
             - "unknown"
             - "UNAVAILABLE"
+            - "Fully Armed"
+            - "Partially Armed"
 
     send_to_admin:
       name: Invia al gruppo Administrator
